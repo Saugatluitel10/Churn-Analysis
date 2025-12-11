@@ -73,14 +73,30 @@ def analyze():
             num_records = len(group)
 
             # Dates
-            date_col = 'Sent to SecurityPal on (UTC Format)'
-            if date_col not in group.columns:
-                # Try to find a column that looks like a date if exact match fails? 
-                # For now, strict match or error.
-                return f"Column '{date_col}' not found in 'Records' sheet", 400
+            # Try to find the date column with flexible matching
+            date_col_name = 'Sent to SecurityPal on (UTC Format)'
+            actual_date_col = None
+            
+            # 1. Exact match
+            if date_col_name in group.columns:
+                actual_date_col = date_col_name
+            else:
+                # 2. Case-insensitive and whitespace normalized match
+                # Normalize target: lowercase, single spaces
+                target_norm = " ".join(date_col_name.lower().split())
+                
+                for col in group.columns:
+                    # Normalize current column
+                    col_norm = " ".join(str(col).lower().split())
+                    if target_norm in col_norm or "sent to securitypal" in col_norm:
+                        actual_date_col = col
+                        break
+            
+            if not actual_date_col:
+                return f"Column '{date_col_name}' not found in 'Records' sheet. Available columns: {list(group.columns)}", 400
             
             # Convert to datetime, handling errors
-            dates = pd.to_datetime(group[date_col], errors='coerce').dropna()
+            dates = pd.to_datetime(group[actual_date_col], errors='coerce').dropna()
             
             if dates.empty:
                 first_date = None
