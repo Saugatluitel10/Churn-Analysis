@@ -111,21 +111,44 @@ def analyze():
             ratio = contract_period / num_records if num_records > 0 else 0
 
             # Average Completion Percentage
-            # Look for "Completion Percentage" or similar
-            comp_col = None
-            possible_names = ['Completion Percentage', 'Completion %', 'Progress', 'Percentage']
-            for name in possible_names:
-                if name in group.columns:
-                    comp_col = name
-                    break
+            # Calculated using "Number of Questions" (Column K) and "Unanswered Questions" (Column L)
+            # We need to find these columns flexibly as well
             
-            if comp_col:
-                # Clean percentage strings if necessary (e.g., "50%")
-                vals = group[comp_col].astype(str).str.rstrip('%')
-                vals = pd.to_numeric(vals, errors='coerce')
-                avg_completion = vals.mean()
-            else:
-                avg_completion = 0 # Or None
+            def find_col(df, name, index_fallback=None):
+                # 1. Exact match
+                if name in df.columns:
+                    return name
+                # 2. Fuzzy match
+                target_norm = " ".join(name.lower().split())
+                for col in df.columns:
+                    col_norm = " ".join(str(col).lower().split())
+                    if target_norm in col_norm:
+                        return col
+                # 3. Index fallback
+                if index_fallback is not None and len(df.columns) > index_fallback:
+                    return df.columns[index_fallback]
+                return None
+
+            # Assuming K is index 10 and L is index 11 (0-indexed)
+            num_q_col = find_col(group, 'Number of Questions', 10)
+            unanswered_col = find_col(group, 'Unanswered Questions', 11)
+
+            avg_completion = 0
+            if num_q_col and unanswered_col:
+                # Calculate percentage for each record: (Total - Unanswered) / Total * 100
+                total_q = pd.to_numeric(group[num_q_col], errors='coerce').fillna(0)
+                unanswered_q = pd.to_numeric(group[unanswered_col], errors='coerce').fillna(0)
+                
+                # Avoid division by zero
+                percentages = []
+                for t, u in zip(total_q, unanswered_q):
+                    if t > 0:
+                        percentages.append(((t - u) / t) * 100)
+                    else:
+                        percentages.append(0)
+                
+                if percentages:
+                    avg_completion = sum(percentages) / len(percentages)
 
             analysis_results.append({
                 'Client Name': client,
@@ -133,12 +156,15 @@ def analyze():
                 'First Record Date': first_date,
                 'Latest Record Date': latest_date,
                 'Contract Period (Days)': contract_period,
-                'Ratio (Period/Records)': ratio,
-                'Average Completion Percentage': avg_completion
+                'Ratio (Period/Records)': round(ratio, 2),
+                'Average Completion Percentage': round(avg_completion, 2)
             })
 
         # Create DataFrame
         analysis_df = pd.DataFrame(analysis_results)
+        
+        # Sort by Contract Period (Days) in descending order
+        analysis_df = analysis_df.sort_values(by='Contract Period (Days)', ascending=False)
 
         # Write to Excel
         output = io.BytesIO()
